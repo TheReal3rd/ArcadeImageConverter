@@ -10,13 +10,13 @@ FILTER_PATTERN = r"[,'\[\]\n ]"
 
 parser = argparse.ArgumentParser(description='Converts images to Arcade Makecode closest representations. Depending on colour pallet. Works off default.')
 parser.add_argument('i', type=str, nargs='+', help='Path to image. image=path')
-#optional.add_argument("m", type=int, help="Image distance modes.")
+parser.add_argument("-m", "--mode", help="Image distance modes.")
+parser.add_argument("-d", "--dither", type=str, help="Allow or disallow floyd dithering.", default="floyd")
 args = parser.parse_args()
 
-currentMode = 3
-floydDithering = True
-#if len(args.m) != 0:
-#    currentMode = args.m[0]
+currentMode = 0
+ditheringMode = args.dither
+currentMode = int(args.mode)
 
 
 colourDict = {
@@ -113,15 +113,19 @@ def closestColour(targetColour):
 newImage = Image.new(mode="RGB", size=(width, height), color=(0, 0, 0))
 imageCharacterArray = []
 
-for y in range(height):
-    for x in range(width):
-        pixel = pixels[x,y]
+#Dithering Effects
 
-        if floydDithering:# Dithering implemented by AI.
+# Dithering implemented by AI.
+def floydDithering(charArray, image):
+    for y in range(height):
+        for x in range(width):
+            pixel = pixels[x,y]
+
+    
             key, newColour = closestColour(pixel)
 
-            imageCharacterArray.append(key)
-            newImage.putpixel((x,y), newColour)
+            charArray.append(key)
+            image.putpixel((x,y), newColour)
 
             err = (
                 pixel[0] - newColour[0],
@@ -144,18 +148,75 @@ for y in range(height):
             add_error(x-1, y+1, 3/16)
             add_error(x,   y+1, 5/16)
             add_error(x+1, y+1, 1/16)
-        else:
-            if len(pixel) == 4 and pixel[3] == 0:
-                newImage.putpixel((x,y), (0,0,0,0))
-                imageCharacterArray.append(".")
-                continue
 
-            targetColour = pixel[:3]
-            result = closestColour(targetColour)
-            newColour = result[1]
-            imageCharacterArray.append(result[0]) 
+    return (charArray, image)
 
-            newImage.putpixel((x, y), newColour)
+#Implemented by AI.
+def atkinsonDithering(charArray, image):
+    for y in range(height):
+        for x in range(width):
+            pixel = pixels[x,y]
+            
+            key, newColour = closestColour(pixel)
+
+            charArray.append(key)
+            image.putpixel((x,y), newColour)
+
+            err = (
+                pixel[0] - newColour[0],
+                pixel[1] - newColour[1],
+                pixel[2] - newColour[2]
+            )
+
+            def add_error(px, py, factor):
+                if 0 <= px < width and 0 <= py < height:
+
+                    r,g,b = pixels[px,py]
+
+                    pixels[px,py] = (
+                        clamp(r + err[0]*factor),
+                        clamp(g + err[1]*factor),
+                        clamp(b + err[2]*factor)
+                    )
+
+   
+
+            # Atkinson error distribution
+            factor = 1/8
+
+            add_error(x+1, y, factor)
+            add_error(x+2, y, factor)
+
+            add_error(x-1, y+1, factor)
+            add_error(x,   y+1, factor)
+            add_error(x+1, y+1, factor)
+
+            add_error(x,   y+2, factor)
+    return (charArray, image)
+
+print("Using ", ditheringMode)
+match ditheringMode:
+    case "atkinson":
+        imageCharacterArray, newImage = floydDithering(imageCharacterArray, newImage)
+        
+    case "floyd":
+        imageCharacterArray, newImage = floydDithering(imageCharacterArray, newImage)
+        
+    case "none":
+        for y in range(height):
+            for x in range(width):
+                pixel = pixels[x,y]
+                if len(pixel) == 4 and pixel[3] == 0:
+                    newImage.putpixel((x,y), (0,0,0,0))
+                    imageCharacterArray.append(".")
+                    continue
+
+                targetColour = pixel[:3]
+                result = closestColour(targetColour)
+                newColour = result[1]
+                imageCharacterArray.append(result[0]) 
+
+                newImage.putpixel((x, y), newColour)
 
 cleanString = re.sub(FILTER_PATTERN, "", str(imageCharacterArray))
 
@@ -179,6 +240,3 @@ while not finished:
 print(rebuild.strip(), "\n\n")
 pyperclip.copy(f"img`{rebuild.strip()}`")
 newImage.show()
-
-
-
